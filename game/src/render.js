@@ -1,48 +1,101 @@
 // Everything the player sees: the valley, its creatures and light, and the
-// HUD in the same hand-drawn art. All sprites are drawn in code — no images.
-import { BUILD, FONT, ITEMS, PALETTE, VIEW, WORLD } from './config.js';
+// HUD — all in the same hand-drawn art. Every sprite is drawn in code;
+// there are no images to load.
+import { FONT, ITEMS, PALETTE, VIEW, WORLD } from './config.js';
 import { clockLabel, darkness, isNight } from './world.js';
 
 /** Deterministic hash of a tile coordinate, for ground variation. */
 function tileHash(tx, ty) {
-  let h = (tx * 374761393 + ty * 668265263) | 0;
-  h = (h ^ (h >> 13)) | 0;
+  const mixed = tx * 374761393 + ty * 668265263;
+  let h = mixed | 0;
+  h ^= h >> 13;
   h = Math.imul(h, 1274126177);
-  h = (h ^ (h >> 16)) >>> 0;
+  h ^= h >> 16;
+  h >>>= 0;
   return h / 4294967296;
+}
+
+/** Screen position of a world point, as a pair. */
+function at(cam, x, y) {
+  return [x - cam.x, y - cam.y];
 }
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
+  const corners = [
+    [x + w, y, x + w, y + h],
+    [x + w, y + h, x, y + h],
+    [x, y + h, x, y],
+    [x, y, x + w, y],
+  ];
+  for (const [ax, ay, bx, by] of corners) ctx.arcTo(ax, ay, bx, by, r);
   ctx.closePath();
 }
 
 function bar(ctx, x, y, w, h, frac, fill, label) {
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  roundRect(ctx, x, y, w, h, h / 2);
-  ctx.fill();
-  ctx.fillStyle = fill;
-  if (frac > 0.01) {
-    roundRect(ctx, x + 2, y + 2, (w - 4) * Math.min(1, frac), h - 4, (h - 4) / 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = '#fff';
   ctx.font = `bold 13px ${FONT}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  roundRect(ctx, x, y, w, h, h / 2);
+  ctx.fill();
+  if (frac > 0.01) {
+    const inner = (w - 4) * Math.min(1, frac);
+    ctx.fillStyle = fill;
+    roundRect(ctx, x + 2, y + 2, inner, h - 4, (h - 4) / 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#fff';
   ctx.fillText(label, x + 8, y + h / 2 + 0.5);
+}
+
+// A soft ground shadow under a sprite.
+function shade(ctx, x, y, rx, ry, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// A small health meter: dark slot, coloured fill.
+function meter(ctx, x, y, frac, color, slot) {
+  ctx.fillStyle = slot;
+  ctx.fillRect(x, y, 36, 5);
+  ctx.fillStyle = color;
+  ctx.fillRect(x + 1, y + 1, 34 * frac, 3);
+}
+
+// A HUD panel: filled, then edged. The stroke width is left alone unless
+// the caller passes one — later panels inherit whatever the dial or the
+// previous panel left behind, and that inheritance is part of the look.
+function panel(ctx, x, y, w, h, edge, width) {
+  ctx.fillStyle = PALETTE.panel;
+  roundRect(ctx, x, y, w, h, 10);
+  ctx.fill();
+  ctx.strokeStyle = edge;
+  if (width !== undefined) ctx.lineWidth = width;
+  ctx.stroke();
+}
+
+// One centred line of text on a title or end screen.
+function centred(ctx, text, y, font, color) {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = color;
+  ctx.font = font;
+  ctx.fillText(text, VIEW.width / 2, y);
 }
 
 export function cameraFor(world) {
   const p = world.player;
-  const x = Math.max(0, Math.min(WORLD.width - VIEW.width, p.x - VIEW.width / 2));
-  const y = Math.max(0, Math.min(WORLD.height - VIEW.height, p.y - VIEW.height / 2));
-  return { x, y };
+  return {
+    x: clamp(p.x - VIEW.width / 2, 0, WORLD.width - VIEW.width),
+    y: clamp(p.y - VIEW.height / 2, 0, WORLD.height - VIEW.height),
+  };
+}
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
 }
 
 function drawGround(ctx, world, cam) {
@@ -56,8 +109,9 @@ function drawGround(ctx, world, cam) {
   for (let ty = y0; ty < y1; ty += 1) {
     for (let tx = x0; tx < x1; tx += 1) {
       const h = tileHash(tx, ty);
-      if (h < 0.22) {
-        ctx.fillStyle = h < 0.11 ? PALETTE.grassDark : PALETTE.grassLight;
+      const tint = h < 0.11 ? PALETTE.grassDark : h < 0.22 ? PALETTE.grassLight : null;
+      if (tint !== null) {
+        ctx.fillStyle = tint;
         ctx.fillRect(tx * tile - cam.x, ty * tile - cam.y, tile, tile);
       } else if (h > 0.93) {
         ctx.fillStyle = PALETTE.dirt;
@@ -68,33 +122,31 @@ function drawGround(ctx, world, cam) {
     }
   }
   // The pond, with a slow shimmer.
-  const pond = { x: 1920, y: 330, rx: 250, ry: 140 };
   ctx.fillStyle = PALETTE.pondEdge;
   ctx.beginPath();
-  ctx.ellipse(pond.x - cam.x, pond.y - cam.y, pond.rx + 10, pond.ry + 8, 0, 0, Math.PI * 2);
+  ctx.ellipse(1920 - cam.x, 330 - cam.y, 260, 148, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = PALETTE.pond;
   ctx.beginPath();
-  ctx.ellipse(pond.x - cam.x, pond.y - cam.y, pond.rx, pond.ry, 0, 0, Math.PI * 2);
+  ctx.ellipse(1920 - cam.x, 330 - cam.y, 250, 140, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = PALETTE.pondDeep;
   ctx.beginPath();
-  ctx.ellipse(pond.x - 40 - cam.x, pond.y + 20 - cam.y, pond.rx * 0.6, pond.ry * 0.55, 0, 0, Math.PI * 2);
+  ctx.ellipse(1920 - 40 - cam.x, 330 + 20 - cam.y, 150, 77, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.35)';
   ctx.lineWidth = 2;
   for (let i = 0; i < 3; i += 1) {
-    const yy = pond.y - 50 + i * 48 + Math.sin(world.elapsed * 0.8 + i * 2) * 4;
+    const yy = 330 - 50 + i * 48 + Math.sin(world.elapsed * 0.8 + i * 2) * 4;
     ctx.beginPath();
-    ctx.ellipse(pond.x - 60 + i * 50 - cam.x, yy - cam.y, 46, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(1920 - 60 + i * 50 - cam.x, yy - cam.y, 46, 7, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
   // Grass tufts and flowers.
   ctx.strokeStyle = '#4a7a38';
   ctx.lineWidth = 2;
   for (const t of world.tufts) {
-    const sx = t.x - cam.x;
-    const sy = t.y - cam.y;
+    const [sx, sy] = at(cam, t.x, t.y);
     if (sx < -20 || sx > VIEW.width + 20 || sy < -20 || sy > VIEW.height + 20) continue;
     ctx.beginPath();
     ctx.moveTo(sx - 4, sy);
@@ -106,8 +158,7 @@ function drawGround(ctx, world, cam) {
     ctx.stroke();
   }
   for (const f of world.flowers) {
-    const sx = f.x - cam.x;
-    const sy = f.y - cam.y;
+    const [sx, sy] = at(cam, f.x, f.y);
     if (sx < -10 || sx > VIEW.width + 10 || sy < -10 || sy > VIEW.height + 10) continue;
     ctx.fillStyle = f.color;
     ctx.beginPath();
@@ -119,8 +170,7 @@ function drawGround(ctx, world, cam) {
     ctx.fill();
   }
   for (const s of world.stumps) {
-    const sx = s.x - cam.x;
-    const sy = s.y - cam.y;
+    const [sx, sy] = at(cam, s.x, s.y);
     ctx.fillStyle = '#7a5a35';
     ctx.beginPath();
     ctx.ellipse(sx, sy, 16, 8, 0, 0, Math.PI * 2);
@@ -133,13 +183,9 @@ function drawGround(ctx, world, cam) {
 }
 
 function drawTree(ctx, t, cam, elapsed) {
-  const sx = t.x - cam.x;
-  const sy = t.y - cam.y;
-  const sway = Math.sin(elapsed * 0.9 + t.sway) * 3;
-  ctx.fillStyle = '#2a2118';
-  ctx.beginPath();
-  ctx.ellipse(sx, sy + 4, 20, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const [sx, sy] = at(cam, t.x, t.y);
+  const sway = 3 * Math.sin(t.sway + elapsed * 0.9);
+  shade(ctx, sx, sy + 4, 20, 7, '#2a2118');
   ctx.fillStyle = PALETTE.treeTrunk;
   ctx.fillRect(sx - 5, sy - 34, 10, 36);
   const hpFrac = t.hp / t.maxHp;
@@ -154,21 +200,12 @@ function drawTree(ctx, t, cam, elapsed) {
   ctx.arc(sx - 8 + sway, sy - 58, 16, 0, Math.PI * 2);
   ctx.arc(sx + 12 + sway, sy - 40, 11, 0, Math.PI * 2);
   ctx.fill();
-  if (hpFrac < 1) {
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillRect(sx - 18, sy - 78, 36, 5);
-    ctx.fillStyle = '#ffd23e';
-    ctx.fillRect(sx - 17, sy - 77, 34 * hpFrac, 3);
-  }
+  if (hpFrac < 1) meter(ctx, sx - 18, sy - 78, hpFrac, '#ffd23e', 'rgba(0,0,0,0.5)');
 }
 
 function drawRock(ctx, r, cam) {
-  const sx = r.x - cam.x;
-  const sy = r.y - cam.y;
-  ctx.fillStyle = '#2a2118';
-  ctx.beginPath();
-  ctx.ellipse(sx, sy + 6, r.size, 8, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const [sx, sy] = at(cam, r.x, r.y);
+  shade(ctx, sx, sy + 6, r.size, 8, '#2a2118');
   ctx.fillStyle = PALETTE.rock;
   ctx.beginPath();
   ctx.moveTo(sx - r.size, sy + 4);
@@ -187,20 +224,13 @@ function drawRock(ctx, r, cam) {
   ctx.fill();
   const hpFrac = r.hp / r.maxHp;
   if (hpFrac < 1) {
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillRect(sx - 18, sy - r.size - 16, 36, 5);
-    ctx.fillStyle = '#ffd23e';
-    ctx.fillRect(sx - 17, sy - r.size - 15, 34 * hpFrac, 3);
+    meter(ctx, sx - 18, sy - r.size - 16, hpFrac, '#ffd23e', 'rgba(0,0,0,0.5)');
   }
 }
 
 function drawBush(ctx, b, cam) {
-  const sx = b.x - cam.x;
-  const sy = b.y - cam.y;
-  ctx.fillStyle = '#2a2118';
-  ctx.beginPath();
-  ctx.ellipse(sx, sy + 4, 24, 8, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const [sx, sy] = at(cam, b.x, b.y);
+  shade(ctx, sx, sy + 4, 24, 8, '#2a2118');
   ctx.fillStyle = PALETTE.berryBush;
   ctx.beginPath();
   ctx.arc(sx, sy - 10, 22, 0, Math.PI * 2);
@@ -221,32 +251,34 @@ function drawBush(ctx, b, cam) {
 function flame(ctx, x, y, scale, elapsed, seed) {
   const flick = Math.sin(elapsed * 9 + seed) * 0.12 + Math.sin(elapsed * 17 + seed * 2) * 0.08;
   const h = 34 * scale * (1 + flick);
-  const grad = ctx.createRadialGradient(x, y - 8, 2, x, y - 8, 26 * scale);
+  const gy = y - 8;
+  const tipY = y - 10 - h;
+  const midY = y - 6 - h * 0.55;
+  const grad = ctx.createRadialGradient(x, gy, 2, x, gy, 26 * scale);
   grad.addColorStop(0, 'rgba(255, 210, 62, 0.95)');
   grad.addColorStop(0.5, 'rgba(255, 154, 46, 0.75)');
   grad.addColorStop(1, 'rgba(255, 90, 20, 0)');
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.arc(x, y - 8, 26 * scale, 0, Math.PI * 2);
+  ctx.arc(x, gy, 26 * scale, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = PALETTE.fireHot;
   ctx.beginPath();
-  ctx.moveTo(x, y - 10 - h);
+  ctx.moveTo(x, tipY);
   ctx.quadraticCurveTo(x + 9 * scale, y - 12, x + 3 * scale, y - 4);
   ctx.quadraticCurveTo(x - 3 * scale, y - 2, x - 6 * scale, y - 6);
-  ctx.quadraticCurveTo(x - 9 * scale, y - 14, x, y - 10 - h);
+  ctx.quadraticCurveTo(x - 9 * scale, y - 14, x, tipY);
   ctx.fill();
   ctx.fillStyle = PALETTE.fire;
   ctx.beginPath();
-  ctx.moveTo(x, y - 6 - h * 0.55);
+  ctx.moveTo(x, midY);
   ctx.quadraticCurveTo(x + 6 * scale, y - 8, x, y - 2);
-  ctx.quadraticCurveTo(x - 6 * scale, y - 8, x, y - 6 - h * 0.55);
+  ctx.quadraticCurveTo(x - 6 * scale, y - 8, x, midY);
   ctx.fill();
 }
 
 function drawCampfire(ctx, f, cam, elapsed) {
-  const sx = f.x - cam.x;
-  const sy = f.y - cam.y;
+  const [sx, sy] = at(cam, f.x, f.y);
   ctx.fillStyle = '#6e737a';
   for (let i = 0; i < 7; i += 1) {
     const a = (i / 7) * Math.PI * 2;
@@ -266,12 +298,8 @@ function drawCampfire(ctx, f, cam, elapsed) {
 }
 
 function drawSpike(ctx, s, cam) {
-  const sx = s.x - cam.x;
-  const sy = s.y - cam.y;
-  ctx.fillStyle = '#2a2118';
-  ctx.beginPath();
-  ctx.ellipse(sx, sy + 6, 20, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const [sx, sy] = at(cam, s.x, s.y);
+  shade(ctx, sx, sy + 6, 20, 6, '#2a2118');
   ctx.fillStyle = PALETTE.spike;
   for (let i = -1; i <= 1; i += 1) {
     ctx.beginPath();
@@ -290,21 +318,16 @@ function drawSpike(ctx, s, cam) {
 }
 
 function drawTorch(ctx, t, cam, elapsed) {
-  const sx = t.x - cam.x;
-  const sy = t.y - cam.y;
+  const [sx, sy] = at(cam, t.x, t.y);
   ctx.fillStyle = '#6b4a2b';
   ctx.fillRect(sx - 2, sy - 22, 4, 24);
   flame(ctx, sx, sy - 20, 0.55, elapsed, t.x);
 }
 
 function drawWolf(ctx, w, cam, elapsed) {
-  const sx = w.x - cam.x;
-  const sy = w.y - cam.y;
+  const [sx, sy] = at(cam, w.x, w.y);
   const bob = Math.sin(elapsed * 10 + w.x) * 1.5;
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.beginPath();
-  ctx.ellipse(sx, sy + 10, 20, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
+  shade(ctx, sx, sy + 10, 20, 6, 'rgba(0,0,0,0.4)');
   ctx.fillStyle = w.hitFlash > 0 ? '#c9ccd2' : PALETTE.wolf;
   ctx.beginPath();
   ctx.ellipse(sx, sy + bob, 22, 11, 0, 0, Math.PI * 2);
@@ -330,23 +353,18 @@ function drawWolf(ctx, w, cam, elapsed) {
   ctx.arc(sx + dir * 23, sy - 8 + bob, 2.4, 0, Math.PI * 2);
   ctx.fill();
   if (w.hp < 50) {
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillRect(sx - 18, sy - 30, 36, 5);
-    ctx.fillStyle = '#ff5340';
-    ctx.fillRect(sx - 17, sy - 29, 34 * (w.hp / 50), 3);
+    meter(ctx, sx - 18, sy - 30, w.hp / 50, '#ff5340', 'rgba(0,0,0,0.55)');
   }
 }
 
 function drawPlayer(ctx, world, cam, elapsed) {
   const p = world.player;
-  const sx = p.x - cam.x;
-  const sy = p.y - cam.y;
+  const [sx, sy] = at(cam, p.x, p.y);
   const bob = p.moving ? Math.sin(elapsed * 12) * 2 : Math.sin(elapsed * 2) * 0.8;
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
-  ctx.beginPath();
-  ctx.ellipse(sx, sy + 12, 18, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
+  shade(ctx, sx, sy + 12, 18, 6, 'rgba(0,0,0,0.45)');
   const flash = p.hurtFlash > 0 && Math.floor(elapsed * 14) % 2 === 0;
+  const headY = sy - 16 + bob * 0.4;
+  const hatY = sy - 20 + bob * 0.4;
   // Cloak body.
   ctx.fillStyle = flash ? '#ffffff' : PALETTE.playerCloak;
   ctx.beginPath();
@@ -358,18 +376,18 @@ function drawPlayer(ctx, world, cam, elapsed) {
   // Head and wide-brim hat.
   ctx.fillStyle = flash ? '#ffffff' : PALETTE.playerSkin;
   ctx.beginPath();
-  ctx.arc(sx, sy - 16 + bob * 0.4, 9, 0, Math.PI * 2);
+  ctx.arc(sx, headY, 9, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = flash ? '#ffffff' : PALETTE.playerHat;
   ctx.beginPath();
-  ctx.ellipse(sx, sy - 20 + bob * 0.4, 14, 4, 0, 0, Math.PI * 2);
+  ctx.ellipse(sx, hatY, 14, 4, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillRect(sx - 6, sy - 30 + bob * 0.4, 12, 9);
+  ctx.fillRect(sx - 6, hatY - 10, 12, 9);
   // Axe, swung on a timer.
   const swing = p.swing > 0 ? 1 - p.swing / 0.34 : 0;
   const armAngle = p.facing + (p.swing > 0 ? -1.6 + swing * 2.6 : -0.5);
-  const ax = sx + Math.cos(armAngle) * 20;
-  const ay = sy - 4 + Math.sin(armAngle) * 20;
+  const ax = sx + 20 * Math.cos(armAngle);
+  const ay = sy - 4 + 20 * Math.sin(armAngle);
   ctx.strokeStyle = '#6b4a2b';
   ctx.lineWidth = 3.5;
   ctx.beginPath();
@@ -392,12 +410,7 @@ function drawHud(ctx, world, ui) {
   const p = world.player;
   const dark = darkness(world);
   // Top-left: health and hunger.
-  ctx.fillStyle = PALETTE.panel;
-  roundRect(ctx, 14, 12, 268, 74, 10);
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.panelEdge;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  panel(ctx, 14, 12, 268, 74, PALETTE.panelEdge, 1.5);
   ctx.fillStyle = PALETTE.text;
   ctx.font = `bold 15px ${FONT}`;
   ctx.textAlign = 'left';
@@ -408,18 +421,22 @@ function drawHud(ctx, world, ui) {
   bar(ctx, 96, 48, 168, 18, p.hunger / 100, p.hunger > 30 ? '#f2a541' : '#ff5340', `${Math.ceil(p.hunger)}`);
 
   // Top-centre: day, clock and sun/moon dial.
-  ctx.fillStyle = PALETTE.panel;
-  roundRect(ctx, VIEW.width / 2 - 130, 12, 260, 56, 10);
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.panelEdge;
-  ctx.stroke();
+  panel(ctx, VIEW.width / 2 - 130, 12, 260, 56, PALETTE.panelEdge);
   ctx.fillStyle = PALETTE.text;
   ctx.font = `bold 17px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillText(`Day ${world.day}  ·  ${clockLabel(world)}`, VIEW.width / 2, 34);
   ctx.font = `13px ${FONT}`;
   ctx.fillStyle = world.night ? '#ffb3a0' : PALETTE.muted;
-  ctx.fillText(world.night ? '☾  Night — wolves hunt' : (dark > 0.05 ? '☀  Dusk — build before dark' : '☀  Day — gather and build'), VIEW.width / 2, 56);
+  ctx.fillText(
+    world.night
+      ? '☾  Night — wolves hunt'
+      : dark > 0.05
+        ? '☀  Dusk — build before dark'
+        : '☀  Day — gather and build',
+    VIEW.width / 2,
+    56,
+  );
   // Dial: a small arc with a sun/moon dot travelling across it.
   const cx = VIEW.width / 2 + 108;
   const cy = 40;
@@ -429,19 +446,15 @@ function drawHud(ctx, world, ui) {
   ctx.arc(cx, cy + 8, 16, Math.PI, 0);
   ctx.stroke();
   const a = Math.PI + world.time * Math.PI;
-  const dx = cx + Math.cos(a) * 16;
-  const dy = cy + 8 + Math.sin(a) * 16;
+  const dx = cx + 16 * Math.cos(a);
+  const dy = cy + 8 + 16 * Math.sin(a);
   ctx.fillStyle = world.night ? '#e8e4d0' : '#ffd23e';
   ctx.beginPath();
   ctx.arc(dx, dy, 6, 0, Math.PI * 2);
   ctx.fill();
 
   // Top-right: run stats.
-  ctx.fillStyle = PALETTE.panel;
-  roundRect(ctx, VIEW.width - 212, 12, 198, 74, 10);
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.panelEdge;
-  ctx.stroke();
+  panel(ctx, VIEW.width - 212, 12, 198, 74, PALETTE.panelEdge);
   ctx.fillStyle = PALETTE.text;
   ctx.font = `bold 14px ${FONT}`;
   ctx.textAlign = 'left';
@@ -454,13 +467,11 @@ function drawHud(ctx, world, ui) {
   const invW = ITEMS.length * slotW + 16;
   const invX = (VIEW.width - invW) / 2;
   const invY = VIEW.height - 66;
-  ctx.fillStyle = PALETTE.panel;
-  roundRect(ctx, invX, invY, invW, 54, 10);
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.panelEdge;
-  ctx.stroke();
-  ITEMS.forEach((item, i) => {
-    const x = invX + 8 + i * slotW;
+  panel(ctx, invX, invY, invW, 54, PALETTE.panelEdge);
+  let slot = 0;
+  for (const item of ITEMS) {
+    const x = invX + 8 + slot * slotW;
+    slot += 1;
     const selected = world.player.selected === item.id;
     ctx.fillStyle = selected ? 'rgba(255, 210, 62, 0.28)' : 'rgba(255,255,255,0.06)';
     roundRect(ctx, x, invY + 6, slotW - 6, 42, 7);
@@ -485,19 +496,14 @@ function drawHud(ctx, world, ui) {
     ctx.font = `10px ${FONT}`;
     ctx.textAlign = 'right';
     ctx.fillText(item.key, x + slotW - 12, invY + 18);
-  });
+  }
 
   // Build menu.
   if (ui.buildOpen) {
     const bw = 560;
     const bx = (VIEW.width - bw) / 2;
     const by = VIEW.height - 140;
-    ctx.fillStyle = PALETTE.panel;
-    roundRect(ctx, bx, by, bw, 58, 10);
-    ctx.fill();
-    ctx.strokeStyle = '#ffd23e';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    panel(ctx, bx, by, bw, 58, '#ffd23e', 1.5);
     ctx.fillStyle = PALETTE.text;
     ctx.font = `bold 14px ${FONT}`;
     ctx.textAlign = 'center';
@@ -540,45 +546,37 @@ function drawHud(ctx, world, ui) {
 function drawTitle(ctx, world, best) {
   ctx.fillStyle = 'rgba(8, 14, 10, 0.72)';
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffd23e';
-  ctx.font = `bold 64px ${FONT}`;
-  ctx.fillText('EMBERFALL', VIEW.width / 2, 210);
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = `22px ${FONT}`;
-  ctx.fillText('Survive the Long Night', VIEW.width / 2, 250);
-  ctx.font = `16px ${FONT}`;
-  ctx.fillStyle = PALETTE.muted;
-  ctx.fillText('Gather by day. Build before dusk. The wolves own the night —', VIEW.width / 2, 300);
-  ctx.fillText('but the fire is yours.', VIEW.width / 2, 324);
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = `15px ${FONT}`;
-  ctx.fillText('WASD move  ·  E gather  ·  Space attack  ·  F eat  ·  B build', VIEW.width / 2, 380);
-  ctx.fillText('Click a tree, a rock or a bush to gather it. Eat berries when hungry.', VIEW.width / 2, 406);
-  ctx.fillStyle = '#ffd23e';
-  ctx.font = `bold 19px ${FONT}`;
-  ctx.fillText('▶  Click or press Enter to begin', VIEW.width / 2, 470);
+  centred(ctx, 'EMBERFALL', 210, `bold 64px ${FONT}`, '#ffd23e');
+  centred(ctx, 'Survive the Long Night', 250, `22px ${FONT}`, PALETTE.text);
+  centred(ctx, 'Gather by day. Build before dusk. The wolves own the night —', 300, `16px ${FONT}`, PALETTE.muted);
+  centred(ctx, 'but the fire is yours.', 324, `16px ${FONT}`, PALETTE.muted);
+  centred(ctx, 'WASD move  ·  E gather  ·  Space attack  ·  F eat  ·  B build', 380, `15px ${FONT}`, PALETTE.text);
+  centred(ctx, 'Click a tree, a rock or a bush to gather it. Eat berries when hungry.', 406, `15px ${FONT}`, PALETTE.text);
+  centred(ctx, '▶  Click or press Enter to begin', 470, `bold 19px ${FONT}`, '#ffd23e');
   if (best) {
-    ctx.fillStyle = PALETTE.muted;
-    ctx.font = `14px ${FONT}`;
-    ctx.fillText(`Best run: ${best.days} day${best.days === 1 ? '' : 's'} · ${best.wolves} wolves beaten`, VIEW.width / 2, 510);
+    centred(
+      ctx,
+      `Best run: ${best.days} day${best.days === 1 ? '' : 's'} · ${best.wolves} wolves beaten`,
+      510,
+      `14px ${FONT}`,
+      PALETTE.muted,
+    );
   }
 }
 
 function drawOver(ctx, world) {
   ctx.fillStyle = 'rgba(10, 6, 6, 0.72)';
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ff5340';
-  ctx.font = `bold 52px ${FONT}`;
-  ctx.fillText('THE EMBER DIES', VIEW.width / 2, 260);
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = `19px ${FONT}`;
-  ctx.fillText(world.overReason, VIEW.width / 2, 306);
-  ctx.fillText(`You survived ${world.day} day${world.day === 1 ? '' : 's'}, beat ${world.wolvesBeaten} wolves, gathered ${world.gathered} and built ${world.built}.`, VIEW.width / 2, 340);
-  ctx.fillStyle = '#ffd23e';
-  ctx.font = `bold 18px ${FONT}`;
-  ctx.fillText('Press R to try again', VIEW.width / 2, 400);
+  centred(ctx, 'THE EMBER DIES', 260, `bold 52px ${FONT}`, '#ff5340');
+  centred(ctx, world.overReason, 306, `19px ${FONT}`, PALETTE.text);
+  centred(
+    ctx,
+    `You survived ${world.day} day${world.day === 1 ? '' : 's'}, beat ${world.wolvesBeaten} wolves, gathered ${world.gathered} and built ${world.built}.`,
+    340,
+    `19px ${FONT}`,
+    PALETTE.text,
+  );
+  centred(ctx, 'Press R to try again', 400, `bold 18px ${FONT}`, '#ffd23e');
 }
 
 export function render(ctx, world, ui) {
@@ -586,17 +584,16 @@ export function render(ctx, world, ui) {
   const dark = darkness(world);
   drawGround(ctx, world, cam);
   // Y-sorted drawables: trees, rocks, bushes, structures, wolves, player.
-  const drawables = [];
-  for (const t of world.trees) drawables.push({ y: t.y, fn: () => drawTree(ctx, t, cam, world.elapsed) });
-  for (const r of world.rocks) drawables.push({ y: r.y, fn: () => drawRock(ctx, r, cam) });
-  for (const b of world.bushes) drawables.push({ y: b.y, fn: () => drawBush(ctx, b, cam) });
-  for (const f of world.campfires) drawables.push({ y: f.y, fn: () => drawCampfire(ctx, f, cam, world.elapsed) });
-  for (const s of world.spikes) drawables.push({ y: s.y, fn: () => drawSpike(ctx, s, cam) });
-  for (const t of world.torches) drawables.push({ y: t.y, fn: () => drawTorch(ctx, t, cam, world.elapsed) });
-  for (const d of world.drops) {
-    drawables.push({
-      y: d.y,
-      fn: () => {
+  const kinds = [
+    [world.trees, (t) => drawTree(ctx, t, cam, world.elapsed)],
+    [world.rocks, (r) => drawRock(ctx, r, cam)],
+    [world.bushes, (b) => drawBush(ctx, b, cam)],
+    [world.campfires, (f) => drawCampfire(ctx, f, cam, world.elapsed)],
+    [world.spikes, (s) => drawSpike(ctx, s, cam)],
+    [world.torches, (t) => drawTorch(ctx, t, cam, world.elapsed)],
+    [
+      world.drops,
+      (d) => {
         const sx = d.x - cam.x;
         const sy = d.y - cam.y + Math.sin(world.elapsed * 4 + d.x) * 2;
         ctx.fillStyle = '#d97b6c';
@@ -608,9 +605,13 @@ export function render(ctx, world, ui) {
         ctx.arc(sx + 8, sy - 4, 2, 0, Math.PI * 2);
         ctx.fill();
       },
-    });
+    ],
+    [world.wolves, (w) => drawWolf(ctx, w, cam, world.elapsed)],
+  ];
+  const drawables = [];
+  for (const [list, draw] of kinds) {
+    for (const thing of list) drawables.push({ y: thing.y, fn: () => draw(thing) });
   }
-  for (const w of world.wolves) drawables.push({ y: w.y, fn: () => drawWolf(ctx, w, cam, world.elapsed) });
   drawables.push({ y: world.player.y, fn: () => drawPlayer(ctx, world, cam, world.elapsed) });
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.fn();
@@ -639,16 +640,18 @@ export function render(ctx, world, ui) {
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
     if (dark > 0.4) {
       ctx.globalCompositeOperation = 'lighter';
-      const lights = [{ x: world.player.x, y: world.player.y, r: 150 }];
-      for (const f of world.campfires) lights.push({ x: f.x, y: f.y, r: 230 });
-      for (const t of world.torches) lights.push({ x: t.x, y: t.y, r: 120 });
+      const lights = world.campfires.map((f) => ({ x: f.x, y: f.y, r: 230 }));
+      lights.push(...world.torches.map((t) => ({ x: t.x, y: t.y, r: 120 })));
+      lights.unshift({ x: world.player.x, y: world.player.y, r: 150 });
       for (const l of lights) {
-        const g = ctx.createRadialGradient(l.x - cam.x, l.y - cam.y, 8, l.x - cam.x, l.y - cam.y, l.r);
+        const lx = l.x - cam.x;
+        const ly = l.y - cam.y;
+        const g = ctx.createRadialGradient(lx, ly, 8, lx, ly, l.r);
         g.addColorStop(0, 'rgba(255, 170, 60, 0.30)');
         g.addColorStop(1, 'rgba(255, 170, 60, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(l.x - cam.x, l.y - cam.y, l.r, 0, Math.PI * 2);
+        ctx.arc(lx, ly, l.r, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalCompositeOperation = 'source-over';
@@ -663,17 +666,26 @@ export function render(ctx, world, ui) {
     ctx.strokeStyle = `rgba(180, 200, 230, ${0.35 * world.rain})`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    for (let i = 0; i < 60; i += 1) {
+    let i = 0;
+    while (i < 60) {
       const rx = ((i * 173 + world.elapsed * 420) % (VIEW.width + 40)) - 20;
       const ry = (i * 97 + world.elapsed * 700) % VIEW.height;
       ctx.moveTo(rx, ry);
       ctx.lineTo(rx - 6, ry + 16);
+      i += 1;
     }
     ctx.stroke();
   }
 
   // Vignette.
-  const vg = ctx.createRadialGradient(VIEW.width / 2, VIEW.height / 2, VIEW.height * 0.45, VIEW.width / 2, VIEW.height / 2, VIEW.height * 0.95);
+  const vg = ctx.createRadialGradient(
+    VIEW.width / 2,
+    VIEW.height / 2,
+    VIEW.height * 0.45,
+    VIEW.width / 2,
+    VIEW.height / 2,
+    VIEW.height * 0.95,
+  );
   vg.addColorStop(0, 'rgba(0,0,0,0)');
   vg.addColorStop(1, 'rgba(0,0,0,0.28)');
   ctx.fillStyle = vg;

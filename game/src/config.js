@@ -1,15 +1,26 @@
-// Every tuning number and colour in one place. The playfield is a fixed
-// 1280x720 logical area; the renderer scales it to the window, and the
-// world itself is a 2400x1500 valley the camera roams over.
+// One home for every number the game tunes by and every colour it paints
+// with. The world is a 2400x1500 valley; the screen shows a 1280x720
+// window of it, scaled to fit whatever the browser gives us.
 
-export const VIEW = { width: 1280, height: 720 };
-export const WORLD = { width: 2400, height: 1500 };
+export const WORLD = {
+  width: 2400,
+  height: 1500,
+};
+export const VIEW = {
+  width: 1280,
+  height: 720,
+};
 
-/** Seconds of real time in one full day, dawn to dawn. */
+// One fixed step, sixty of them a second, whatever the display does.
+export const STEP = 1 / 60;
+
+// A whole day, dawn to dawn, in real seconds.
 export const DAY_LENGTH = 150;
 
-/** Fixed simulation step, in seconds: 60 updates a second. */
-export const STEP = 1 / 60;
+export const FONT = '"Trebuchet MS", system-ui, sans-serif';
+
+// The browser-local slot where the best run so far is kept.
+export const BEST_KEY = 'emberfall.best';
 
 export const PLAYER = {
   radius: 16,
@@ -19,11 +30,11 @@ export const PLAYER = {
   axeDamage: 25,
   maxHealth: 100,
   maxHunger: 100,
-  /** Hunger lost per second while awake and moving. */
+  // Hunger lost each second while awake and on the move.
   hungerDrain: 0.42,
-  /** Health lost per second while starving. */
+  // Health lost each second while starving.
   starveDamage: 2.0,
-  /** Health regained per second beside a lit campfire with food in you. */
+  // Health regained each second beside a lit campfire with food in you.
   fireHeal: 0.9,
 };
 
@@ -34,7 +45,7 @@ export const WOLF = {
   damage: 10,
   attackRange: 34,
   attackCooldown: 1.25,
-  /** Wolves will not step inside this radius of a lit campfire. */
+  // Wolves will not step inside this radius of a lit campfire.
   fireFear: 150,
   meatDrop: 2,
 };
@@ -47,6 +58,8 @@ export const GATHER = {
   bushBerries: 4,
 };
 
+// What each build costs. Order matters: the first short item is the one
+// the "Need …" message names.
 export const BUILD = {
   campfire: { wood: 5, stone: 3 },
   spike: { wood: 4 },
@@ -61,14 +74,21 @@ export const FOOD = {
   meatCookedHeal: 5,
 };
 
+// The inventory strip, in the order it is drawn. The key is the hotkey.
 export const ITEMS = [
-  { id: 'wood', name: 'Wood', key: '1', color: '#b07a3f' },
-  { id: 'stone', name: 'Stone', key: '2', color: '#9aa3ad' },
-  { id: 'berry', name: 'Berry', key: '3', color: '#e5484d' },
-  { id: 'meat', name: 'Meat', key: '4', color: '#d97b6c' },
+  { id: 'wood', color: '#b07a3f', name: 'Wood', key: '1' },
+  { id: 'stone', color: '#9aa3ad', name: 'Stone', key: '2' },
+  { id: 'berry', color: '#e5484d', name: 'Berry', key: '3' },
+  { id: 'meat', color: '#d97b6c', name: 'Meat', key: '4' },
 ];
 
 export const PALETTE = {
+  text: '#f2ead8',
+  muted: '#b8b39a',
+  danger: '#ff5340',
+  good: '#7ddc6a',
+  panel: 'rgba(16, 20, 16, 0.78)',
+  panelEdge: '#3a4a35',
   grass: '#5d8a46',
   grassDark: '#527c3e',
   grassLight: '#6b9a52',
@@ -93,15 +113,4 @@ export const PALETTE = {
   fire: '#ff9a2e',
   fireHot: '#ffd23e',
   spike: '#a9804f',
-  panel: 'rgba(16, 20, 16, 0.78)',
-  panelEdge: '#3a4a35',
-  text: '#f2ead8',
-  muted: '#b8b39a',
-  danger: '#ff5340',
-  good: '#7ddc6a',
 };
-
-export const FONT = '"Trebuchet MS", system-ui, sans-serif';
-
-/** Where the best run is kept between visits (this browser only). */
-export const BEST_KEY = 'emberfall.best';

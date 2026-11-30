@@ -1,18 +1,26 @@
-// The screenshot scenes behind ?shot=day|build|night|dawn. Each one plays the
-// real rules forward from a fresh world for a fixed number of steps, steered
-// by a scripted survivor, so the frame is what a short game really looks
-// like and the same seed always gives the same frame.
+// The four frames behind ?shot=day|build|night|dawn. Nothing here is
+// posed by hand: each scene plays the real rules forward from a fresh
+// world for a fixed number of steps, steered by a scripted survivor, so
+// the picture is a moment a short game really has — and the same seed
+// always grows the same picture.
 import { STEP } from './config.js';
 import { eat, gather, makeWorld, reset, step, tryBuild } from './world.js';
 
-function stepN(world, input, seconds) {
+function runFor(world, input, seconds) {
   const n = Math.round(seconds / STEP);
-  for (let i = 0; i < n; i += 1) step(world, STEP, input);
-  input.up = input.down = input.left = input.right = false;
-  input.gather = input.attack = input.eat = false;
+  for (let i = 0; i < n; i += 1) {
+    step(world, STEP, input);
+  }
+  input.up = false;
+  input.down = false;
+  input.left = false;
+  input.right = false;
+  input.gather = false;
+  input.attack = false;
+  input.eat = false;
 }
 
-/** Walk the player toward (tx, ty) until within `dist`, then stop. */
+// Walk toward (tx, ty) until within dist, one fixed step at a time.
 function walkTo(world, input, tx, ty, dist) {
   const p = world.player;
   let guard = 0;
@@ -26,9 +34,13 @@ function walkTo(world, input, tx, ty, dist) {
     input.up = dy < -12;
     step(world, STEP, input);
   }
-  input.up = input.down = input.left = input.right = false;
+  input.up = false;
+  input.down = false;
+  input.left = false;
+  input.right = false;
 }
 
+// Chop at a tree until it falls, walking back into reach as needed.
 function chopDown(world, input, tree) {
   let guard = 0;
   while (world.trees.includes(tree) && guard < 40) {
@@ -37,23 +49,33 @@ function chopDown(world, input, tree) {
     input.gather = true;
     step(world, STEP, input);
     input.gather = false;
-    stepN(world, input, 0.5);
+    runFor(world, input, 0.5);
   }
 }
 
+// A wolf that starts the frame already in view, facing the survivor.
 function placeWolf(world, x, y) {
-  world.wolves.push({ x, y, hp: 50, speed: 158, attackCd: 0, growl: 0, hitFlash: 0, px: x });
+  world.wolves.push({
+    x,
+    y,
+    hp: 50,
+    speed: 158,
+    attackCd: 0,
+    growl: 0,
+    hitFlash: 0,
+    px: x,
+  });
 }
 
 /**
- * Set `world` to the named scene and return the screen to draw over it.
- * Any name other than build/night/dawn is the day scene.
+ * Put `world` into the named scene. Anything other than build, night or
+ * dawn is the day scene.
  */
 export function stageShot(name, world, input) {
   reset(world);
   const p = world.player;
   if (name === 'build') {
-    // Dusk: the survivor has gathered all day and now builds by firelight.
+    // Dusk: a day of gathering is done, now the building by firelight.
     world.time = 0.52;
     world.gathered = 14;
     p.inv.wood = 14;
@@ -67,11 +89,11 @@ export function stageShot(name, world, input) {
     p.facing = -Math.PI / 2;
     tryBuild(world, 'torch');
     p.facing = Math.PI / 4;
-    stepN(world, input, 1.2);
+    runFor(world, input, 1.2);
     return;
   }
   if (name === 'night') {
-    // Deep night: a campfire, a torch, low hunger, and wolves closing in.
+    // Deep night: a campfire, a torch, low hunger, wolves closing in.
     world.time = 0.8;
     p.inv.wood = 9;
     p.inv.stone = 5;
@@ -87,12 +109,12 @@ export function stageShot(name, world, input) {
     placeWolf(world, p.x + 170, p.y - 40);
     placeWolf(world, p.x + 60, p.y + 170);
     world.drops.push({ x: p.x + 90, y: p.y + 40, kind: 'meat' });
-    stepN(world, input, 1.2);
+    runFor(world, input, 1.2);
     return;
   }
   if (name === 'dawn') {
-    // Dawn of day 2: the night is survived, the fire still burns, the
-    // survivor eats berries beside a fallen wolf's meat.
+    // Dawn of day 2: the night survived, the fire still burning, the
+    // survivor eating berries beside a fallen wolf's meat.
     world.day = 2;
     world.time = 0.03;
     world.wolvesBeaten = 2;
@@ -111,7 +133,7 @@ export function stageShot(name, world, input) {
     world.drops.push({ x: p.x + 140, y: p.y + 55, kind: 'meat' });
     p.selected = 'berry';
     eat(world);
-    stepN(world, input, 0.6);
+    runFor(world, input, 0.6);
     world.floats.length = 0;
     return;
   }
@@ -126,5 +148,5 @@ export function stageShot(name, world, input) {
   input.gather = true;
   step(world, STEP, input);
   input.gather = false;
-  stepN(world, input, 0.6);
+  runFor(world, input, 0.6);
 }

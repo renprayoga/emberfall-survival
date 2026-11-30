@@ -1,61 +1,128 @@
-// Keyboard and mouse, kept in one place so the loop only ever reads flags.
+// Keyboard and mouse, boiled down to flags the loop reads. Nothing here
+// knows the rules — it only reports what the player did, through hooks.
+
 export function makeInput() {
   return {
-    up: false, down: false, left: false, right: false,
-    gather: false, attack: false, eat: false,
-    mouseX: 0, mouseY: 0, mouseDown: false,
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    gather: false,
+    attack: false,
+    eat: false,
+    mouseX: 0,
+    mouseY: 0,
+    mouseDown: false,
     keys: new Set(),
   };
 }
 
-const KEYMAP = {
-  KeyW: 'up', ArrowUp: 'up',
-  KeyS: 'down', ArrowDown: 'down',
-  KeyA: 'left', ArrowLeft: 'left',
-  KeyD: 'right', ArrowRight: 'right',
+// The four directions, on WASD and on the arrow keys alike.
+const MOVES = {
+  KeyW: 'up',
+  ArrowUp: 'up',
+  KeyS: 'down',
+  ArrowDown: 'down',
+  KeyA: 'left',
+  ArrowLeft: 'left',
+  KeyD: 'right',
+  ArrowRight: 'right',
+};
+
+// One-shot keys: what each does when it goes down. The handlers get the
+// input state, the hooks and the event, in that order.
+const ACTIONS = {
+  KeyE(input, hooks) {
+    input.gather = true;
+    hooks.onGather?.();
+  },
+  Space(input, hooks, e) {
+    input.attack = true;
+    hooks.onAttack?.();
+    e.preventDefault();
+  },
+  KeyF(input, hooks) {
+    input.eat = true;
+    hooks.onEat?.();
+  },
+  KeyB(_input, hooks) {
+    hooks.onBuildMenu?.();
+  },
+  Digit1(_input, hooks) {
+    hooks.onBuild?.('campfire');
+  },
+  Digit2(_input, hooks) {
+    hooks.onBuild?.('spike');
+  },
+  Digit3(_input, hooks) {
+    hooks.onBuild?.('torch');
+  },
+  KeyP(_input, hooks) {
+    hooks.onPause?.();
+  },
+  KeyM(_input, hooks) {
+    hooks.onMute?.();
+  },
+  KeyR(_input, hooks) {
+    hooks.onRestart?.();
+  },
+  Enter(_input, hooks) {
+    hooks.onStart?.();
+  },
+  Digit4(_input, hooks) {
+    hooks.onSelect?.('berry');
+  },
+  Digit5(_input, hooks) {
+    hooks.onSelect?.('meat');
+  },
 };
 
 export function attachInput(input, canvas, hooks) {
-  const down = (e) => {
+  function press(e) {
     if (e.repeat) return;
-    const flag = KEYMAP[e.code];
-    if (flag) { input[flag] = true; e.preventDefault(); }
+    const dir = MOVES[e.code];
+    if (dir) {
+      input[dir] = true;
+      e.preventDefault();
+    }
     input.keys.add(e.code);
-    if (e.code === 'KeyE') { input.gather = true; hooks.onGather?.(); }
-    if (e.code === 'Space') { input.attack = true; hooks.onAttack?.(); e.preventDefault(); }
-    if (e.code === 'KeyF') { input.eat = true; hooks.onEat?.(); }
-    if (e.code === 'KeyB') hooks.onBuildMenu?.();
-    if (e.code === 'Digit1') hooks.onBuild?.('campfire');
-    if (e.code === 'Digit2') hooks.onBuild?.('spike');
-    if (e.code === 'Digit3') hooks.onBuild?.('torch');
-    if (e.code === 'KeyP') hooks.onPause?.();
-    if (e.code === 'KeyM') hooks.onMute?.();
-    if (e.code === 'KeyR') hooks.onRestart?.();
-    if (e.code === 'Enter') hooks.onStart?.();
-    if (e.code === 'Digit4') hooks.onSelect?.('berry');
-    if (e.code === 'Digit5') hooks.onSelect?.('meat');
-  };
-  const up = (e) => {
-    const flag = KEYMAP[e.code];
-    if (flag) input[flag] = false;
+    ACTIONS[e.code]?.(input, hooks, e);
+  }
+
+  function release(e) {
+    const dir = MOVES[e.code];
+    if (dir) input[dir] = false;
     input.keys.delete(e.code);
-  };
-  const mouse = (e) => {
+  }
+
+  function track(e) {
     const rect = canvas.getBoundingClientRect();
     input.mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
     input.mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
-  };
-  const click = (e) => {
-    mouse(e);
+  }
+
+  function click(e) {
+    track(e);
     hooks.onClick?.(input.mouseX, input.mouseY);
-  };
-  window.addEventListener('keydown', down);
-  window.addEventListener('keyup', up);
-  canvas.addEventListener('mousemove', mouse);
-  canvas.addEventListener('mousedown', (e) => { mouse(e); input.mouseDown = true; click(e); });
-  window.addEventListener('mouseup', () => { input.mouseDown = false; });
+  }
+
+  function mouseDown(e) {
+    track(e);
+    input.mouseDown = true;
+    click(e);
+  }
+
+  function mouseUp() {
+    input.mouseDown = false;
+  }
+
+  window.addEventListener('keydown', press);
+  window.addEventListener('keyup', release);
+  canvas.addEventListener('mousemove', track);
+  canvas.addEventListener('mousedown', mouseDown);
+  window.addEventListener('mouseup', mouseUp);
   return () => {
-    window.removeEventListener('keydown', down);
-    window.removeEventListener('keyup', up);
+    window.removeEventListener('keydown', press);
+    window.removeEventListener('keyup', release);
   };
 }
