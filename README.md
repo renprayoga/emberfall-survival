@@ -6,45 +6,46 @@
 
 **Entry for [Make the best survival game](https://make.fun/bounty/best-survival-game-20261130-2200) ($100, 50 places paid).**
 
-A complete, original top-down 2D survival game that runs offline in a desktop
-browser from static files. You are the last ember-keeper of a valley: gather
-wood, stone and berries by day, build a campfire and spike walls before dark,
-and survive the wolves that hunt when the sun goes down. Hunger drains, health
-follows, and the fire is the only thing the night fears.
+A self-contained top-down 2D survival game that runs offline in a desktop
+browser, straight from static files. You are the last ember-keeper of a
+valley: spend the daylight gathering wood, stone and berries, raise a
+campfire and spike walls before dark, and hold out against the wolves that
+come hunting once the sun is down. Hunger drains, health follows, and the
+fire is the one thing the night is afraid of.
 
-## How to play
+## Playing
 
-Open `game/index.html` (or run `node serve.ts` and open http://localhost:8080),
-click to start, then survive:
+Open `game/index.html` directly, or run `node serve.ts` and visit
+http://localhost:8080. Click to start, then stay alive:
 
-| Key | What it does |
+| Key | What happens |
 | --- | --- |
 | WASD / arrows | Move |
-| Mouse click | Chop / mine / pick what you face, or swing your axe |
+| Mouse click | Chop, mine or pick what you face — or swing your axe |
 | E | Gather the resource in front of you |
 | Space | Swing your axe at wolves |
-| F | Eat the selected food (berries, or meat — cooked by the fire) |
+| F | Eat the selected food (berries, or meat — the fire cooks it) |
 | B then 1 / 2 / 3 | Build: campfire (5 wood + 3 stone), spike wall (4 wood), torch (2 wood) |
-| 1–5 | Select inventory slot |
-| P | Pause · M mute · R restart after falling |
+| 1–5 | Pick an inventory slot |
+| P | Pause · M mute · R start over after falling |
 
-## Survive the night
+## Getting through the night
 
-- **Day** (150 s): gather wood from pines, stone from boulders, berries from
-  bushes. A full belly keeps you strong.
-- **Dusk**: build. A campfire heals you, lights the dark and keeps wolves at
-  bay; spike walls block them; torches mark safe ground.
-- **Night**: wolves spawn at the treeline and hunt you. Your axe answers.
-  A wolf drops raw meat — eat it raw and it hurts, eat it by the fire and it
-  feeds you properly.
-- **Dawn**: count another day survived. Rain comes and goes; the fire never
-  lies about how long you have left.
+- **Day** (150 s): cut wood from pines, break stone from boulders, pick
+  berries from bushes. A full belly keeps you strong.
+- **Dusk**: build. A campfire heals you, lights the dark and holds wolves
+  off; spike walls block them; torches mark safe ground.
+- **Night**: wolves come in from the treeline and hunt you. Your axe
+  answers. A wolf leaves raw meat behind — eaten raw it hurts, eaten by
+  the fire it feeds you properly.
+- **Dawn**: another day survived, counted. Rain comes and goes; the fire
+  never lies about how long you have left.
 
-## Tech
+## How it is built
 
-- Canvas 2D, no libraries, no network requests, no assets — every sprite is
-  drawn in code, every sound is synthesised with WebAudio.
-- Deterministic world: one seed grows the whole valley, so every screenshot
-  is a real render of the same rules a player meets.
-- Screenshots are staged by `game/src/shots.js`, which plays the real
-  simulation forward from a fresh world with a scripted survivor.
+- Canvas 2D only — no libraries, no network, no assets. Every sprite is
+  drawn in code and every sound is synthesised with WebAudio.
+- One seed grows the whole valley, so the screenshots are real renders of
+  the same rules a player meets, not staged pictures.
+- The four screenshots are staged by `game/src/shots.js`, which plays the
+  real simulation forward from a fresh world with a scripted survivor.
